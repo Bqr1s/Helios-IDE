@@ -2,6 +2,7 @@
 #define GITPANEL_H
 
 #include <QWidget>
+#include <QProcess>
 
 class QLabel;
 class QLineEdit;
@@ -31,11 +32,15 @@ private slots:
     void unstageSelected();
     void commitChanges();
     void onItemActivated(QListWidgetItem *item);
+    void onGitProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
 private:
+    QProcess *getGitProcess();
+    bool isGitRunning();
     bool runGit(const QStringList &args, QString *stdOut = nullptr, QString *stdErr = nullptr);
     QStringList selectedRelativePaths() const;
     void setSummaryMessage(const QString &message, bool isError = false);
+    void showGitAlreadyRunning();
 
     QString m_rootPath;
     QLabel *m_summaryLabel = nullptr;

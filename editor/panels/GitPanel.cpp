@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QProcess>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QInputDialog>
@@ -301,6 +300,10 @@ void GitPanel::unstageSelected()
 
 void GitPanel::commitChanges()
 {
+  if(isGitRunning()) {
+        showGitAlreadyRunning();
+        return;
+    }
     const QString message = m_commitInput->text().trimmed();
     if (message.isEmpty()) {
         setSummaryMessage("Enter a commit message before committing.", true);
@@ -331,9 +334,40 @@ void GitPanel::onItemActivated(QListWidgetItem *item)
         emit fileActivated(path);
 }
 
+void GitPanel::onGitProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
+{
+  QProcess* process = qobject_cast<QProcess*>(sender());
+  if (!process)
+    return;
+
+  refreshStatus();
+  process->deleteLater();
+}
+
+QProcess *GitPanel::getGitProcess()
+{
+  QProcess* gitProcess = nullptr;
+  for(QObject *child : this->children()) {
+    if(auto process = qobject_cast<QProcess*>(child)) {
+      gitProcess = process;
+      break;
+    }
+  }
+  return gitProcess;
+}
+
+bool GitPanel::isGitRunning()
+{
+  return getGitProcess() != nullptr;
+}
+
 bool GitPanel::runGit(const QStringList &args, QString *stdOut, QString *stdErr)
 {
-    if (m_rootPath.isEmpty()) {
+  if(isGitRunning()) {
+      showGitAlreadyRunning();
+      return false;
+  }
+  if (m_rootPath.isEmpty()) {
         if (stdErr)
             *stdErr = "Open a project inside a Git repository.";
         return false;
@@ -377,22 +411,38 @@ void GitPanel::setSummaryMessage(const QString &message, bool isError)
         .arg(isError ? "#e78284" : "#8c8fa1"));
 }
 
+void GitPanel::showGitRunning(bool concurrentRequest)
+{
+  if (concurrentRequest)
+  // TODO: implement git already running panel.
+}
+
+void GitPanel::hideGitRunning()
+{
+
+}
 
 void GitPanel::initRepository()
 {
     if (m_rootPath.isEmpty()) return;
+    if (isGitRunning()) {
+        showGitAlreadyRunning();
+        return;
+    }
     
-    QProcess git;
-    git.setWorkingDirectory(m_rootPath);
-    git.start("git", {"init", "-b", "main"});
-    git.waitForFinished(kGitTimeoutMs);
-    
-    refreshStatus();
+    QProcess *git = new QProcess(this);
+    git->setWorkingDirectory(m_rootPath);
+    connect(git, &QProcess::finished, this, &GitPanel::onGitProcessFinished);
+    git->start("git", {"init", "-b", "main"});
 }
 
 void GitPanel::connectToGithub()
 {
     if (m_rootPath.isEmpty()) return;
+    if (isGitRunning()) {
+        showGitAlreadyRunning();
+        return;
+    }
     
     bool ok;
     QString url = QInputDialog::getText(this, "Connect to GitHub",
@@ -400,10 +450,9 @@ void GitPanel::connectToGithub()
                                         QLineEdit::Normal,
                                         "", &ok);
     if (ok && !url.isEmpty()) {
-        QProcess git;
-        git.setWorkingDirectory(m_rootPath);
-        git.start("git", {"remote", "add", "origin", url.trimmed()});
-        git.waitForFinished(kGitTimeoutMs);
-        refreshStatus();
+        QProcess *git = new QProcess(this);;
+        git->setWorkingDirectory(m_rootPath);
+        connect(git, &QProcess::finished, this, &GitPanel::onGitProcessFinished);
+        git->start("git", {"remote", "add", "origin", url.trimmed()});
     }
 }
